@@ -2066,9 +2066,6 @@ png_write_finish_row(png_structrp png_ptr)
                 png_pass_ystart[png_ptr->pass]) /
                 png_pass_yinc[png_ptr->pass];
 
-            if ((png_ptr->transformations & PNG_INTERLACE) != 0)
-               break;
-
          } while (png_ptr->usr_width == 0 || png_ptr->num_rows == 0);
 
       }
