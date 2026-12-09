@@ -5070,7 +5070,7 @@ png_do_read_transformations(png_struct *png_ptr, png_row_info *row_info)
    /* Added at libpng-1.5.10 */
    if (row_info->color_type == PNG_COLOR_TYPE_PALETTE &&
        png_ptr->num_palette_max >= 0)
-      png_do_check_palette_indexes(png_ptr, row_info);
+      png_do_check_palette_indexes(png_ptr, row_info, png_ptr->row_buf + 1);
 #endif
 
 #ifdef PNG_READ_BGR_SUPPORTED

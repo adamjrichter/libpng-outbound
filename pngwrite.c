@@ -628,6 +628,10 @@ png_create_write_struct_2,(const char *user_png_ver, void *error_ptr,
 }
 
 
+static void
+png_write_row_given_prev(png_struct *png_ptr, const png_byte *row,
+    const png_byte *prev_row_in, int must_save_row);
+
 /* Write a few rows of image data.  If the image is interlaced,
  * either you will have to write the 7 sub images, or, if you
  * have called png_set_interlace_handling(), you will have to
@@ -639,16 +643,22 @@ png_write_rows(png_struct *png_ptr, png_byte **row,
 {
    png_uint_32 i; /* row counter */
    png_byte **rp; /* row pointer */
+   const png_byte *prev_row_in;
 
    png_debug(1, "in png_write_rows");
 
    if (png_ptr == NULL)
       return;
 
+   prev_row_in = NULL;
    /* Loop through the rows */
    for (i = 0, rp = row; i < num_rows; i++, rp++)
    {
-      png_write_row(png_ptr, *rp);
+      const png_byte *row_in = *rp;
+      int is_last_row = (i == (num_rows - 1));
+
+      png_write_row_given_prev(png_ptr, row_in, prev_row_in, is_last_row);
+      prev_row_in = row_in;
    }
 }
 
@@ -658,9 +668,7 @@ png_write_rows(png_struct *png_ptr, png_byte **row,
 void
 png_write_image(png_struct *png_ptr, png_byte **image)
 {
-   png_uint_32 i; /* row index */
    int pass, num_pass; /* pass variables */
-   png_byte **rp; /* points to current row */
 
    if (png_ptr == NULL)
       return;
@@ -678,11 +686,7 @@ png_write_image(png_struct *png_ptr, png_byte **image)
    /* Loop through passes */
    for (pass = 0; pass < num_pass; pass++)
    {
-      /* Loop through image */
-      for (i = 0, rp = image; i < png_ptr->height; i++, rp++)
-      {
-         png_write_row(png_ptr, *rp);
-      }
+      png_write_rows(png_ptr, image, png_ptr->height);
    }
 }
 
@@ -751,12 +755,34 @@ png_do_write_intrapixel(png_row_info *row_info, png_byte *row)
 }
 #endif /* MNG_FEATURES */
 
-/* Called by user to write a row of image data */
-void
-png_write_row(png_struct *png_ptr, const png_byte *row)
+static int
+png_want_writable_row_buf(const png_struct *png_ptr)
+{
+#ifndef PNG_WRITE_FILTER_SUPPORTED
+   (void)png_ptr;
+   return 1;
+#else
+   return (png_ptr->interlaced != 0)
+      || (png_ptr->transformations != 0)
+#ifdef PNG_MNG_FEATURES_SUPPORTED
+      || ((png_ptr->mng_features_permitted & PNG_FLAG_MNG_FILTER_64) != 0 &&
+          (png_ptr->filter_type == PNG_INTRAPIXEL_DIFFERENCING))
+#endif
+      ;
+#endif
+}
+
+/* Internal helper to write a row of image data, optionally reading directly
+ * from caller-owned input rows when no in-place transforms are needed.
+ */
+static void
+png_write_row_given_prev(png_struct *png_ptr, const png_byte *row,
+    const png_byte *prev_row_in, int must_save_row)
 {
    /* 1.5.6: moved from png_struct to be a local structure: */
    png_row_info row_info;
+   const png_byte *row_in;
+   int want_writable_row;
 
    png_debug2(1, "in png_write_row (row %u, pass %d)",
        png_ptr->row_number, png_ptr->pass);
@@ -896,8 +922,19 @@ png_write_row(png_struct *png_ptr, const png_byte *row)
    png_debug1(3, "row_info->pixel_depth = %d", row_info.pixel_depth);
    png_debug1(3, "row_info->rowbytes = %lu", (unsigned long)row_info.rowbytes);
 
-   /* Copy user's row into buffer, leaving room for filter byte. */
-   memcpy(png_ptr->row_buf + 1, row, row_info.rowbytes);
+   /* Copy user's row into buffer, leaving room for filter byte, only when
+    * transformations require a writable copy or the row must be retained for
+    * a subsequent call.
+    */
+   want_writable_row = png_want_writable_row_buf(png_ptr);
+   if (must_save_row || want_writable_row)
+   {
+      png_byte *buf = png_ptr->row_buf + 1;
+      memcpy(buf, row, row_info.rowbytes);
+      row_in = buf;
+   }
+   else
+      row_in = row;
 
 #ifdef PNG_WRITE_INTERLACING_SUPPORTED
    /* Handle interlacing */
@@ -950,14 +987,27 @@ png_write_row(png_struct *png_ptr, const png_byte *row)
    /* Check for out-of-range palette index */
    if (row_info.color_type == PNG_COLOR_TYPE_PALETTE &&
        png_ptr->num_palette_max >= 0)
-      png_do_check_palette_indexes(png_ptr, &row_info);
+      png_do_check_palette_indexes(png_ptr, &row_info, row_in);
 #endif
 
+   /* If want_writable_row is true, the caller's previous row may differ from
+    * the transformed previous row needed for filtering, so use prev_row.
+    */
+   if (prev_row_in == NULL || want_writable_row)
+      prev_row_in = (png_ptr->prev_row != NULL) ? png_ptr->prev_row + 1 : NULL;
+
    /* Find a filter if necessary, filter the row and write it out. */
-   png_write_find_filter(png_ptr, &row_info);
+   png_write_find_filter(png_ptr, &row_info, row_in, prev_row_in);
 
    if (png_ptr->write_row_fn != NULL)
       (*(png_ptr->write_row_fn))(png_ptr, png_ptr->row_number, png_ptr->pass);
+}
+
+/* Called by user to write a row of image data */
+void
+png_write_row(png_struct *png_ptr, const png_byte *row)
+{
+   png_write_row_given_prev(png_ptr, row, NULL, 1);
 }
 
 #ifdef PNG_WRITE_FLUSH_SUPPORTED
