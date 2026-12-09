@@ -214,7 +214,7 @@ struct png_struct_def
                                */
 #ifdef PNG_WRITE_FILTER_SUPPORTED
    png_bytep try_row;    /* buffer to save trial row when filtering */
-   png_bytep tst_row;    /* buffer to save best trial row when filtering */
+   png_bytep unused_tst_row; /* unused; retained for binary compatibility */
 #endif
    size_t info_rowbytes;      /* Added in 1.5.4: cache of updated row bytes */
 
