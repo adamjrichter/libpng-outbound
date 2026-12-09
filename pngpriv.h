@@ -1324,7 +1324,8 @@ PNG_INTERNAL_FUNCTION(int, png_target_do_expand_palette,
 
 /* Choose the best filter to use and filter the row data */
 PNG_INTERNAL_FUNCTION(void, png_write_find_filter,
-   (png_struct *png_ptr, png_row_info *row_info),
+   (png_struct *png_ptr, png_row_info *row_info, const png_byte *row_in,
+    const png_byte *prev_row_in),
    PNG_EMPTY);
 
 #ifdef PNG_SEQUENTIAL_READ_SUPPORTED
@@ -1607,7 +1608,7 @@ PNG_INTERNAL_FUNCTION(void, png_check_IHDR,
 #if defined(PNG_READ_CHECK_FOR_INVALID_INDEX_SUPPORTED) || \
     defined(PNG_WRITE_CHECK_FOR_INVALID_INDEX_SUPPORTED)
 PNG_INTERNAL_FUNCTION(void, png_do_check_palette_indexes,
-   (png_struct *png_ptr, png_row_info *row_info),
+   (png_struct *png_ptr, png_row_info *row_info, const png_byte *row_in),
    PNG_EMPTY);
 #endif
 
