@@ -725,7 +725,8 @@ png_do_bgr(png_row_infop row_info, png_bytep row)
     defined(PNG_WRITE_CHECK_FOR_INVALID_INDEX_SUPPORTED)
 /* Added at libpng-1.5.10 */
 void /* PRIVATE */
-png_do_check_palette_indexes(png_structrp png_ptr, png_row_infop row_info)
+png_do_check_palette_indexes(png_structrp png_ptr, png_row_infop row_info,
+    png_const_bytep row_in)
 {
    png_debug(1, "in png_do_check_palette_indexes");
 
@@ -739,7 +740,7 @@ png_do_check_palette_indexes(png_structrp png_ptr, png_row_infop row_info)
        * forms produced on either GCC or MSVC.
        */
       int padding = PNG_PADBITS(row_info->pixel_depth, row_info->width);
-      png_bytep rp = png_ptr->row_buf + row_info->rowbytes;
+      png_const_bytep rp = row_in + row_info->rowbytes;
 
       switch (row_info->bit_depth)
       {
@@ -748,8 +749,9 @@ png_do_check_palette_indexes(png_structrp png_ptr, png_row_infop row_info)
             /* in this case, all bytes must be 0 so we don't need
              * to unpack the pixels except for the rightmost one.
              */
-            for (; rp > png_ptr->row_buf; rp--)
+            while (rp > row_in)
             {
+              --rp;
               if ((*rp >> padding) != 0)
                  png_ptr->num_palette_max = 1;
               padding = 0;
@@ -760,9 +762,12 @@ png_do_check_palette_indexes(png_structrp png_ptr, png_row_infop row_info)
 
          case 2:
          {
-            for (; rp > png_ptr->row_buf; rp--)
+            while (rp > row_in)
             {
-              int i = ((*rp >> padding) & 0x03);
+              int i;
+
+              --rp;
+              i = ((*rp >> padding) & 0x03);
 
               if (i > png_ptr->num_palette_max)
                  png_ptr->num_palette_max = i;
@@ -790,9 +795,12 @@ png_do_check_palette_indexes(png_structrp png_ptr, png_row_infop row_info)
 
          case 4:
          {
-            for (; rp > png_ptr->row_buf; rp--)
+            while (rp > row_in)
             {
-              int i = ((*rp >> padding) & 0x0f);
+              int i;
+
+              --rp;
+              i = ((*rp >> padding) & 0x0f);
 
               if (i > png_ptr->num_palette_max)
                  png_ptr->num_palette_max = i;
@@ -810,8 +818,9 @@ png_do_check_palette_indexes(png_structrp png_ptr, png_row_infop row_info)
 
          case 8:
          {
-            for (; rp > png_ptr->row_buf; rp--)
+            while (rp > row_in)
             {
+               --rp;
                if (*rp > png_ptr->num_palette_max)
                   png_ptr->num_palette_max = (int) *rp;
             }
