@@ -1966,25 +1966,7 @@ png_write_start_row(png_structrp png_ptr)
    if (((filters & (PNG_FILTER_SUB | PNG_FILTER_UP | PNG_FILTER_AVG |
        PNG_FILTER_PAETH)) != 0) && png_ptr->try_row == NULL)
    {
-      int num_filters = 0;
-
       png_ptr->try_row = png_voidcast(png_bytep, png_malloc(png_ptr, buf_size));
-
-      if (filters & PNG_FILTER_SUB)
-         num_filters++;
-
-      if (filters & PNG_FILTER_UP)
-         num_filters++;
-
-      if (filters & PNG_FILTER_AVG)
-         num_filters++;
-
-      if (filters & PNG_FILTER_PAETH)
-         num_filters++;
-
-      if (num_filters > 1)
-         png_ptr->tst_row = png_voidcast(png_bytep, png_malloc(png_ptr,
-             buf_size));
    }
 
    /* We only need to keep the previous row if we are using one of the following
@@ -2274,47 +2256,24 @@ png_write_filtered_row(png_structrp png_ptr, png_bytep filtered_row,
     size_t row_bytes);
 
 #ifdef PNG_WRITE_FILTER_SUPPORTED
-static size_t /* PRIVATE */
-png_setup_sub_row(png_structrp png_ptr, png_uint_32 bpp,
-    size_t row_bytes, size_t lmins)
+static png_byte
+png_byte_abs(png_byte v)
 {
-   png_bytep rp, dp, lp;
-   size_t i;
-   size_t sum = 0;
-   unsigned int v;
+   return (png_byte)((v < 128) ? v : (256 - v));
+}
 
-   png_ptr->try_row[0] = PNG_FILTER_VALUE_SUB;
-
-   for (i = 0, rp = png_ptr->row_buf + 1, dp = png_ptr->try_row + 1; i < bpp;
-        i++, rp++, dp++)
-   {
-      v = *dp = *rp;
+static short
+png_short_abs(short v)
+{
 #ifdef PNG_USE_ABS
-      sum += 128 - abs((int)v - 128);
+   return (short)abs(v);
 #else
-      sum += (v < 128) ? v : 256 - v;
+   return (short)((v >= 0) ? v : -v);
 #endif
-   }
-
-   for (lp = png_ptr->row_buf + 1; i < row_bytes;
-      i++, rp++, lp++, dp++)
-   {
-      v = *dp = (png_byte)(((int)*rp - (int)*lp) & 0xff);
-#ifdef PNG_USE_ABS
-      sum += 128 - abs((int)v - 128);
-#else
-      sum += (v < 128) ? v : 256 - v;
-#endif
-
-      if (sum > lmins)  /* We are already worse, don't continue. */
-        break;
-   }
-
-   return sum;
 }
 
 static void /* PRIVATE */
-png_setup_sub_row_only(png_structrp png_ptr, png_uint_32 bpp,
+png_setup_sub_row(png_structrp png_ptr, png_uint_32 bpp,
     size_t row_bytes)
 {
    png_bytep rp, dp, lp;
@@ -2335,35 +2294,8 @@ png_setup_sub_row_only(png_structrp png_ptr, png_uint_32 bpp,
    }
 }
 
-static size_t /* PRIVATE */
-png_setup_up_row(png_structrp png_ptr, size_t row_bytes, size_t lmins)
-{
-   png_bytep rp, dp, pp;
-   size_t i;
-   size_t sum = 0;
-   unsigned int v;
-
-   png_ptr->try_row[0] = PNG_FILTER_VALUE_UP;
-
-   for (i = 0, rp = png_ptr->row_buf + 1, dp = png_ptr->try_row + 1,
-       pp = png_ptr->prev_row + 1; i < row_bytes;
-       i++, rp++, pp++, dp++)
-   {
-      v = *dp = (png_byte)(((int)*rp - (int)*pp) & 0xff);
-#ifdef PNG_USE_ABS
-      sum += 128 - abs((int)v - 128);
-#else
-      sum += (v < 128) ? v : 256 - v;
-#endif
-
-      if (sum > lmins)  /* We are already worse, don't continue. */
-        break;
-   }
-
-   return sum;
-}
 static void /* PRIVATE */
-png_setup_up_row_only(png_structrp png_ptr, size_t row_bytes)
+png_setup_up_row(png_structrp png_ptr, size_t row_bytes)
 {
    png_bytep rp, dp, pp;
    size_t i;
@@ -2378,52 +2310,12 @@ png_setup_up_row_only(png_structrp png_ptr, size_t row_bytes)
    }
 }
 
-static size_t /* PRIVATE */
-png_setup_avg_row(png_structrp png_ptr, png_uint_32 bpp,
-    size_t row_bytes, size_t lmins)
-{
-   png_bytep rp, dp, pp, lp;
-   png_uint_32 i;
-   size_t sum = 0;
-   unsigned int v;
-
-   png_ptr->try_row[0] = PNG_FILTER_VALUE_AVG;
-
-   for (i = 0, rp = png_ptr->row_buf + 1, dp = png_ptr->try_row + 1,
-       pp = png_ptr->prev_row + 1; i < bpp; i++)
-   {
-      v = *dp++ = (png_byte)(((int)*rp++ - ((int)*pp++ / 2)) & 0xff);
-
-#ifdef PNG_USE_ABS
-      sum += 128 - abs((int)v - 128);
-#else
-      sum += (v < 128) ? v : 256 - v;
-#endif
-   }
-
-   for (lp = png_ptr->row_buf + 1; i < row_bytes; i++)
-   {
-      v = *dp++ = (png_byte)(((int)*rp++ - (((int)*pp++ + (int)*lp++) / 2))
-          & 0xff);
-
-#ifdef PNG_USE_ABS
-      sum += 128 - abs((int)v - 128);
-#else
-      sum += (v < 128) ? v : 256 - v;
-#endif
-
-      if (sum > lmins)  /* We are already worse, don't continue. */
-        break;
-   }
-
-   return sum;
-}
 static void /* PRIVATE */
-png_setup_avg_row_only(png_structrp png_ptr, png_uint_32 bpp,
+png_setup_avg_row(png_structrp png_ptr, png_uint_32 bpp,
     size_t row_bytes)
 {
    png_bytep rp, dp, pp, lp;
-   png_uint_32 i;
+   size_t i;
 
    png_ptr->try_row[0] = PNG_FILTER_VALUE_AVG;
 
@@ -2440,69 +2332,8 @@ png_setup_avg_row_only(png_structrp png_ptr, png_uint_32 bpp,
    }
 }
 
-static size_t /* PRIVATE */
-png_setup_paeth_row(png_structrp png_ptr, png_uint_32 bpp,
-    size_t row_bytes, size_t lmins)
-{
-   png_bytep rp, dp, pp, cp, lp;
-   size_t i;
-   size_t sum = 0;
-   unsigned int v;
-
-   png_ptr->try_row[0] = PNG_FILTER_VALUE_PAETH;
-
-   for (i = 0, rp = png_ptr->row_buf + 1, dp = png_ptr->try_row + 1,
-       pp = png_ptr->prev_row + 1; i < bpp; i++)
-   {
-      v = *dp++ = (png_byte)(((int)*rp++ - (int)*pp++) & 0xff);
-
-#ifdef PNG_USE_ABS
-      sum += 128 - abs((int)v - 128);
-#else
-      sum += (v < 128) ? v : 256 - v;
-#endif
-   }
-
-   for (lp = png_ptr->row_buf + 1, cp = png_ptr->prev_row + 1; i < row_bytes;
-        i++)
-   {
-      int a, b, c, pa, pb, pc, p;
-
-      b = *pp++;
-      c = *cp++;
-      a = *lp++;
-
-      p = b - c;
-      pc = a - c;
-
-#ifdef PNG_USE_ABS
-      pa = abs(p);
-      pb = abs(pc);
-      pc = abs(p + pc);
-#else
-      pa = p < 0 ? -p : p;
-      pb = pc < 0 ? -pc : pc;
-      pc = (p + pc) < 0 ? -(p + pc) : p + pc;
-#endif
-
-      p = (pa <= pb && pa <=pc) ? a : (pb <= pc) ? b : c;
-
-      v = *dp++ = (png_byte)(((int)*rp++ - p) & 0xff);
-
-#ifdef PNG_USE_ABS
-      sum += 128 - abs((int)v - 128);
-#else
-      sum += (v < 128) ? v : 256 - v;
-#endif
-
-      if (sum > lmins)  /* We are already worse, don't continue. */
-        break;
-   }
-
-   return sum;
-}
 static void /* PRIVATE */
-png_setup_paeth_row_only(png_structrp png_ptr, png_uint_32 bpp,
+png_setup_paeth_row(png_structrp png_ptr, png_uint_32 bpp,
     size_t row_bytes)
 {
    png_bytep rp, dp, pp, cp, lp;
@@ -2519,29 +2350,153 @@ png_setup_paeth_row_only(png_structrp png_ptr, png_uint_32 bpp,
    for (lp = png_ptr->row_buf + 1, cp = png_ptr->prev_row + 1; i < row_bytes;
         i++)
    {
-      int a, b, c, pa, pb, pc, p;
+      short a, b, c, pa, pb, pc, p;
 
       b = *pp++;
       c = *cp++;
       a = *lp++;
 
-      p = b - c;
-      pc = a - c;
+      p = (short)(b - c);
+      pc = (short)(a - c);
 
-#ifdef PNG_USE_ABS
-      pa = abs(p);
-      pb = abs(pc);
-      pc = abs(p + pc);
-#else
-      pa = p < 0 ? -p : p;
-      pb = pc < 0 ? -pc : pc;
-      pc = (p + pc) < 0 ? -(p + pc) : p + pc;
-#endif
+      pa = png_short_abs(p);
+      pb = png_short_abs(pc);
+      pc = png_short_abs((short)(p + pc));
 
-      p = (pa <= pb && pa <=pc) ? a : (pb <= pc) ? b : c;
+      p = (pa <= pb && pa <= pc) ? a : (pb <= pc) ? b : c;
 
       *dp++ = (png_byte)(((int)*rp++ - p) & 0xff);
    }
+}
+
+static unsigned int
+png_choose_filter_none_vs_sub(png_structrp png_ptr, png_uint_32 bpp,
+    size_t row_bytes)
+{
+   png_const_bytep rp, lp;
+   size_t i;
+   size_t sum_none = 0;
+   size_t sum_sub;
+
+   for (i = 0, rp = png_ptr->row_buf + 1; i < bpp; i++, rp++)
+   {
+      sum_none += png_byte_abs(*rp);
+   }
+
+   sum_sub = sum_none;
+
+   for (lp = png_ptr->row_buf + 1; i < row_bytes; i++, lp++, rp++)
+   {
+      png_byte input = *rp;
+      png_byte left = *lp;
+
+      sum_none += png_byte_abs(input);
+      sum_sub += png_byte_abs((png_byte)(input - left));
+   }
+
+   return (sum_none <= sum_sub) ? PNG_FILTER_NONE : PNG_FILTER_SUB;
+}
+
+static unsigned int
+png_choose_filter(png_structrp png_ptr, png_uint_32 bpp,
+    size_t row_bytes, unsigned int filters)
+{
+   png_const_bytep rp, pp, cp, lp;
+   size_t i;
+   size_t sum_none = 0;
+   size_t sum_up = 0;
+   size_t sum_avg = 0;
+   size_t sum_sub, sum_paeth, sum_least;
+   unsigned int best_filter;
+
+   for (i = 0, rp = png_ptr->row_buf + 1, pp = png_ptr->prev_row + 1;
+        i < bpp; i++, rp++, pp++)
+   {
+      png_byte input = *rp;
+      png_byte up = *pp;
+
+      sum_none += png_byte_abs(input);
+      sum_up += png_byte_abs((png_byte)(input - up));
+      sum_avg += png_byte_abs((png_byte)(input - (up >> 1)));
+   }
+
+   sum_sub = sum_none;
+   sum_paeth = sum_up;
+
+   for (lp = png_ptr->row_buf + 1, cp = png_ptr->prev_row + 1; i < row_bytes;
+        i++, pp++, cp++, lp++, rp++)
+   {
+      png_byte input = *rp;
+      png_byte left = *lp;
+      png_byte up = *pp;
+      short up_plus_left, a, b, c, pa, pb, pc, p;
+      png_byte avg, v_paeth;
+
+      sum_none += png_byte_abs(input);
+      sum_sub += png_byte_abs((png_byte)(input - left));
+      sum_up += png_byte_abs((png_byte)(input - up));
+
+      up_plus_left = (short)(up + left);
+      avg = (png_byte)(up_plus_left >> 1);
+      sum_avg += png_byte_abs((png_byte)(input - avg));
+
+      b = up;
+      c = *cp;
+      a = left;
+
+      p = (short)(b - c);
+      pc = (short)(a - c);
+
+      pa = png_short_abs(p);
+      pb = png_short_abs(pc);
+      pc = png_short_abs((short)(p + pc));
+
+      p = (pa <= pb && pa <= pc) ? a : (pb <= pc) ? b : c;
+      v_paeth = (png_byte)((input - p) & 0xff);
+
+      sum_paeth += png_byte_abs(v_paeth);
+   }
+
+   best_filter = 0;
+   sum_least = 0;
+
+   if ((filters & PNG_FILTER_NONE) != 0)
+   {
+      best_filter = PNG_FILTER_NONE;
+      sum_least = sum_none;
+   }
+
+   if ((filters & PNG_FILTER_SUB) != 0 &&
+       (best_filter == 0 || sum_least > sum_sub))
+   {
+      best_filter = PNG_FILTER_SUB;
+      sum_least = sum_sub;
+   }
+
+   if ((filters & PNG_FILTER_UP) != 0 &&
+       (best_filter == 0 || sum_least > sum_up))
+   {
+      best_filter = PNG_FILTER_UP;
+      sum_least = sum_up;
+   }
+
+   if ((filters & PNG_FILTER_AVG) != 0 &&
+       (best_filter == 0 || sum_least > sum_avg))
+   {
+      best_filter = PNG_FILTER_AVG;
+      sum_least = sum_avg;
+   }
+
+   if ((filters & PNG_FILTER_PAETH) != 0 &&
+       (best_filter == 0 || sum_least > sum_paeth))
+   {
+      best_filter = PNG_FILTER_PAETH;
+   }
+
+   if (best_filter == 0)
+      png_error(png_ptr, "png_choose_filter: best_filter mask is 0.");
+
+   return best_filter;
 }
 #endif /* WRITE_FILTER */
 
@@ -2552,20 +2507,15 @@ png_write_find_filter(png_structrp png_ptr, png_row_infop row_info)
    png_write_filtered_row(png_ptr, png_ptr->row_buf, row_info->rowbytes+1);
 #else
    unsigned int filter_to_do = png_ptr->do_filter;
-   png_bytep row_buf;
+   unsigned int lowest_filter;
    png_bytep best_row;
    png_uint_32 bpp;
-   size_t mins;
    size_t row_bytes = row_info->rowbytes;
 
    png_debug(1, "in png_write_find_filter");
 
    /* Find out how many bytes offset each pixel is */
    bpp = (row_info->pixel_depth + 7) >> 3;
-
-   row_buf = png_ptr->row_buf;
-   mins = PNG_SIZE_MAX - 256/* so we can detect potential overflow of the
-                               running sum */;
 
    /* The prediction method we use is to find which method provides the
     * smallest value when summing the absolute values of the distances
@@ -2591,147 +2541,58 @@ png_write_find_filter(png_structrp png_ptr, png_row_infop row_info)
     *       (i.e., ~ root-mean-square approach)
     */
 
-
    /* We don't need to test the 'no filter' case if this is the only filter
     * that has been chosen, as it doesn't actually do anything to the data.
     */
-   best_row = png_ptr->row_buf;
-
+   lowest_filter = filter_to_do & (0U - filter_to_do);
    if (PNG_SIZE_MAX/128 <= row_bytes)
    {
       /* Overflow can occur in the calculation, just select the lowest set
        * filter.
        */
-      filter_to_do &= 0U-filter_to_do;
+      filter_to_do = lowest_filter;
    }
-   else if ((filter_to_do & PNG_FILTER_NONE) != 0 &&
-         filter_to_do != PNG_FILTER_NONE)
+   else if (filter_to_do == lowest_filter)
    {
-      /* Overflow not possible and multiple filters in the list, including the
-       * 'none' filter.
-       */
-      png_bytep rp;
-      size_t sum = 0;
-      size_t i;
-      unsigned int v;
-
-      {
-         for (i = 0, rp = row_buf + 1; i < row_bytes; i++, rp++)
-         {
-            v = *rp;
-#ifdef PNG_USE_ABS
-            sum += 128 - abs((int)v - 128);
-#else
-            sum += (v < 128) ? v : 256 - v;
-#endif
-         }
-      }
-
-      mins = sum;
+      /* Only a single filter (or none) is enabled; no selection needed. */
+   }
+   else if ((filter_to_do &
+       (PNG_FILTER_UP | PNG_FILTER_AVG | PNG_FILTER_PAETH)) != 0)
+   {
+      filter_to_do = png_choose_filter(png_ptr, bpp, row_bytes, filter_to_do);
+   }
+   else
+   {
+      filter_to_do = png_choose_filter_none_vs_sub(png_ptr, bpp, row_bytes);
    }
 
-   /* Sub filter */
-   if (filter_to_do == PNG_FILTER_SUB)
-   /* It's the only filter so no testing is needed */
+   best_row = png_ptr->try_row;
+   switch (filter_to_do)
    {
-      png_setup_sub_row_only(png_ptr, bpp, row_bytes);
-      best_row = png_ptr->try_row;
-   }
+      case 0:
+      case PNG_FILTER_NONE:
+         best_row = png_ptr->row_buf;
+         break;
 
-   else if ((filter_to_do & PNG_FILTER_SUB) != 0)
-   {
-      size_t sum;
-      size_t lmins = mins;
+      case PNG_FILTER_SUB:
+         png_setup_sub_row(png_ptr, bpp, row_bytes);
+         break;
 
-      sum = png_setup_sub_row(png_ptr, bpp, row_bytes, lmins);
+      case PNG_FILTER_UP:
+         png_setup_up_row(png_ptr, row_bytes);
+         break;
 
-      if (sum < mins)
-      {
-         mins = sum;
-         best_row = png_ptr->try_row;
-         if (png_ptr->tst_row != NULL)
-         {
-            png_ptr->try_row = png_ptr->tst_row;
-            png_ptr->tst_row = best_row;
-         }
-      }
-   }
+      case PNG_FILTER_AVG:
+         png_setup_avg_row(png_ptr, bpp, row_bytes);
+         break;
 
-   /* Up filter */
-   if (filter_to_do == PNG_FILTER_UP)
-   {
-      png_setup_up_row_only(png_ptr, row_bytes);
-      best_row = png_ptr->try_row;
-   }
+      case PNG_FILTER_PAETH:
+         png_setup_paeth_row(png_ptr, bpp, row_bytes);
+         break;
 
-   else if ((filter_to_do & PNG_FILTER_UP) != 0)
-   {
-      size_t sum;
-      size_t lmins = mins;
-
-      sum = png_setup_up_row(png_ptr, row_bytes, lmins);
-
-      if (sum < mins)
-      {
-         mins = sum;
-         best_row = png_ptr->try_row;
-         if (png_ptr->tst_row != NULL)
-         {
-            png_ptr->try_row = png_ptr->tst_row;
-            png_ptr->tst_row = best_row;
-         }
-      }
-   }
-
-   /* Avg filter */
-   if (filter_to_do == PNG_FILTER_AVG)
-   {
-      png_setup_avg_row_only(png_ptr, bpp, row_bytes);
-      best_row = png_ptr->try_row;
-   }
-
-   else if ((filter_to_do & PNG_FILTER_AVG) != 0)
-   {
-      size_t sum;
-      size_t lmins = mins;
-
-      sum= png_setup_avg_row(png_ptr, bpp, row_bytes, lmins);
-
-      if (sum < mins)
-      {
-         mins = sum;
-         best_row = png_ptr->try_row;
-         if (png_ptr->tst_row != NULL)
-         {
-            png_ptr->try_row = png_ptr->tst_row;
-            png_ptr->tst_row = best_row;
-         }
-      }
-   }
-
-   /* Paeth filter */
-   if (filter_to_do == PNG_FILTER_PAETH)
-   {
-      png_setup_paeth_row_only(png_ptr, bpp, row_bytes);
-      best_row = png_ptr->try_row;
-   }
-
-   else if ((filter_to_do & PNG_FILTER_PAETH) != 0)
-   {
-      size_t sum;
-      size_t lmins = mins;
-
-      sum = png_setup_paeth_row(png_ptr, bpp, row_bytes, lmins);
-
-      if (sum < mins)
-      {
-         best_row = png_ptr->try_row;
-         if (png_ptr->tst_row != NULL)
-         {
-            png_ptr->try_row = png_ptr->tst_row;
-            png_ptr->tst_row = best_row;
-         }
-      }
+      default:
+         png_error(png_ptr, "Invalid filter_to_do");
+         break;
    }
 
    /* Do the actual writing of the filtered row data from the chosen filter. */

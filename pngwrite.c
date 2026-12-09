@@ -999,10 +999,8 @@ png_write_destroy(png_structrp png_ptr)
 #ifdef PNG_WRITE_FILTER_SUPPORTED
    png_free(png_ptr, png_ptr->prev_row);
    png_free(png_ptr, png_ptr->try_row);
-   png_free(png_ptr, png_ptr->tst_row);
    png_ptr->prev_row = NULL;
    png_ptr->try_row = NULL;
-   png_ptr->tst_row = NULL;
 #endif
 
 #ifdef PNG_SET_UNKNOWN_CHUNKS_SUPPORTED
@@ -1118,7 +1116,6 @@ png_set_filter(png_structrp png_ptr, int method, int filters)
        */
       if (png_ptr->row_buf != NULL)
       {
-         int num_filters;
          png_alloc_size_t buf_size;
 
          /* Repeat the checks in png_write_start_row; 1 pixel high or wide
@@ -1142,36 +1139,13 @@ png_set_filter(png_structrp png_ptr, int method, int filters)
             filters &= ~(PNG_FILTER_UP|PNG_FILTER_AVG|PNG_FILTER_PAETH);
          }
 
-         num_filters = 0;
-
-         if (filters & PNG_FILTER_SUB)
-            num_filters++;
-
-         if (filters & PNG_FILTER_UP)
-            num_filters++;
-
-         if (filters & PNG_FILTER_AVG)
-            num_filters++;
-
-         if (filters & PNG_FILTER_PAETH)
-            num_filters++;
-
-         /* Allocate needed row buffers if they have not already been
-          * allocated.
-          */
+         /* Allocate needed row buffer if it has not already been allocated. */
          buf_size = PNG_ROWBYTES(png_ptr->usr_channels * png_ptr->usr_bit_depth,
              png_ptr->width) + 1;
 
          if (png_ptr->try_row == NULL)
             png_ptr->try_row = png_voidcast(png_bytep,
                 png_malloc(png_ptr, buf_size));
-
-         if (num_filters > 1)
-         {
-            if (png_ptr->tst_row == NULL)
-               png_ptr->tst_row = png_voidcast(png_bytep,
-                   png_malloc(png_ptr, buf_size));
-         }
       }
       png_ptr->do_filter = (png_byte)filters;
 #endif
